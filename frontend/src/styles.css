@@ -6136,3 +6136,51 @@ h2 {
     border-radius: 9px;
     object-fit: cover;
 }
+
+/* Subtle interaction motion */
+@keyframes page-enter {
+    from { opacity: 0; transform: translateY(7px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+@keyframes panel-enter {
+    from { opacity: 0; transform: translateY(9px) scale(.99); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes backdrop-enter { from { opacity: 0; } to { opacity: 1; } }
+@keyframes chart-line-enter { to { stroke-dashoffset: 0; } }
+@keyframes message-enter {
+    from { opacity: 0; transform: translateY(5px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.page-transition { width: 100%; min-height: 100%; animation: page-enter .24s cubic-bezier(.2,.7,.25,1) both; }
+.primary-nav button { transition: background-color .18s ease, color .18s ease, transform .18s ease; }
+.primary-nav button:hover { transform: translateX(2px); }
+button:not(:disabled) { transition: background-color .18s ease, border-color .18s ease, color .18s ease, box-shadow .18s ease, transform .18s ease; }
+button:not(:disabled):active { transform: translateY(1px) scale(.99); }
+.right-rail-content { animation: page-enter .2s ease both; }
+.right-rail.editing .side-editor { animation: panel-enter .22s cubic-bezier(.2,.7,.25,1) both; }
+.auth-modal-backdrop { animation: backdrop-enter .18s ease both; }
+.auth-modal { animation: panel-enter .22s cubic-bezier(.2,.7,.25,1) both; }
+.budget-detail, .income-source-detail { transform-origin: top; animation: panel-enter .22s cubic-bezier(.2,.7,.25,1) both; }
+.budget-card, .income-source-card, .account-card-option { transition: border-color .18s ease, box-shadow .18s ease, background-color .18s ease, transform .18s ease; }
+.budget-card:hover, .income-source-card:hover { transform: translateY(-1px); }
+.chart-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: chart-line-enter .75s cubic-bezier(.2,.65,.3,1) forwards; }
+.chart-line.expense-line { animation-delay: .08s; }
+.budget-remaining-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: chart-line-enter .7s ease-out .06s forwards; }
+.income-bar { transform-box: fill-box; transform-origin: bottom; animation: bar-enter .38s cubic-bezier(.2,.7,.25,1) both; }
+@keyframes bar-enter { from { transform: scaleY(.15); opacity: .6; } to { transform: scaleY(1); opacity: 1; } }
+.transaction-row { transition: background-color .16s ease, border-color .16s ease; }
+.transaction-tooltip { will-change: opacity, transform; }
+.assistant-message { animation: message-enter .2s ease both; }
+.assistant-message.user { animation-duration: .16s; }
+.assistant-sidebar, .assistant-tools-panel { transition: width .2s ease, opacity .18s ease, transform .2s ease; }
+.ai-draft-backdrop { animation: backdrop-enter .18s ease both; }
+.ai-draft-modal { animation: panel-enter .22s cubic-bezier(.2,.7,.25,1) both; }
+.category-chip, .transaction-account-option, .recognition-mode-option, .ai-task-assignment-row { transition: background-color .16s ease, border-color .16s ease, color .16s ease, transform .16s ease, box-shadow .16s ease; }
+.category-chip:hover, .transaction-account-option:hover, .recognition-mode-option:hover { transform: translateY(-1px); }
+.chart-point { transform-box: fill-box; transform-origin: center; animation: point-enter .28s cubic-bezier(.2,.7,.25,1) both; }
+.chart-point:nth-of-type(2n) { animation-delay: .05s; }
+@keyframes point-enter { from { opacity: 0; transform: scale(.55); } to { opacity: 1; transform: scale(1); } }
+.page-transition.assistant-page-transition { display: flex; height: 100%; min-height: 0; }
+.monthly-report-card { animation: panel-enter .24s cubic-bezier(.2,.7,.25,1) both; }

@@ -92,7 +92,7 @@ function TrendChart({ id, title, description, rows = [], color, emptyLabel }) {
         })}
         <path d={area} fill={`url(#${id}-fill)`} />
         <defs><linearGradient id={`${id}-fill`} x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor={color} stopOpacity=".18" /><stop offset="100%" stopColor={color} stopOpacity="0" /></linearGradient></defs>
-        <path d={line} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+        <path d={line} pathLength="1" fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
         {points.map((point, index) => dateIndexes.includes(index) ? <g key={`${id}-${point.date}`}><circle cx={point.x} cy={point.y} r="4" fill={color} /><text x={point.x} y={height - 7} textAnchor={index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle'} className="manager-chart-date">{point.date.slice(5)}</text></g> : null)}
       </svg>
     </div>}

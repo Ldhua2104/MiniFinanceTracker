@@ -175,7 +175,7 @@ export function IncomeBarChart({ points, accounts, reportCurrency, locale, label
       const topY = y(value);
       const transaction = point.transaction;
       const title = `${transaction.title || transaction.note || ''} · ${formatCents(point.amount, locale, reportCurrency)}`;
-      return <g key={transaction.id}><rect x={x(index) - barWidth / 2} y={topY} width={barWidth} height={Math.max(1, top + plotHeight - topY)} rx="3" fill={accountColor(transaction.accountId)}><title>{title}</title></rect></g>;
+      return <g key={transaction.id}><rect className="income-bar" style={{ animationDelay: `${Math.min(index, 10) * 35}ms` }} x={x(index) - barWidth / 2} y={topY} width={barWidth} height={Math.max(1, top + plotHeight - topY)} rx="3" fill={accountColor(transaction.accountId)}><title>{title}</title></rect></g>;
     })}
     {labelIndices.map((index) => <text key={index} x={x(index)} y={height - 10} textAnchor="middle" className="chart-axis-label">{dateLabel(points[index].transaction.transactionDate)}</text>)}
   </svg></div>;

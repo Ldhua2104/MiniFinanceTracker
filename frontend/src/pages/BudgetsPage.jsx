@@ -167,7 +167,7 @@ export function BudgetRemainingChart({ points, currency, locale, label }) {
     const labelIndices = [...new Set([0, middleIndex, points.length - 1])];
     return <div className="chart-scroll budget-remaining-chart"><svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label}>
         {ticks.map((tick, index) => { const yy = y(tick); return <g key={index}><line x1={left} x2={width - right} y1={yy} y2={yy} className="chart-gridline" /><text x={left - 8} y={yy + 4} textAnchor="end" className="chart-axis-label">{formatTick(tick)}</text></g>; })}
-        <path d={path} className="budget-remaining-line" />
+        <path d={path} pathLength="1" className="budget-remaining-line" />
         {labelIndices.map((index) => <text key={index} x={x(index)} y={height - 9} textAnchor={index === 0 ? 'start' : index === points.length - 1 ? 'end' : 'middle'} className="chart-axis-label">{points[index].day}</text>)}
     </svg></div>;
 }

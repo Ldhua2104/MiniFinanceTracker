@@ -551,6 +551,7 @@ export function App() {
         </aside>
 
         <main className="main-content">
+          <div className={`page-transition ${page === 'assistant' ? 'assistant-page-transition' : ''}`} key={page}>
           {page === 'profile' ? (
             <ProfilePage user={user} anonymousProfile={anonymousProfile} onAnonymousProfileChange={setAnonymousProfile} onUserUpdated={setUser} t={t} language={language} onAuthenticated={onAuthenticated} onSignOut={signOut} migration={migration} onMigration={chooseMigration} />
           ) : page === 'settings' ? (
@@ -564,6 +565,7 @@ export function App() {
           ) : page === 'assistant' && user ? (
             <AssistantPage user={user} t={t} language={language} selectedAccountId={selectedAccountId} onCreateTransactionDraft={openAssistantTransactionDraft} onFinanceAction={openAssistantFinanceAction} onUndoStagedAction={undoAssistantStagedAction} activeUndoActionKey={assistantEntityDraft?.key || assistantTransactionDraft?.assistantActionKey || ''} onOpenSettings={() => setPage('settings')} toolsOpen={assistantToolsOpen} onToggleTools={() => setAssistantToolsOpen((open) => !open)} onContextChange={setAssistantContext} />
           ) : <OverviewPage accounts={financeData.accounts} categories={financeData.categories} transactions={financeData.transactions} selectedAccount={selectedAccount} selectedAccountId={selectedAccountId} trend={trend} month={month} onMonthChange={setMonth} language={language} timeFormat={timeFormat} t={t} onSelectAccount={(account) => { setSelectedAccountId(account.id); openAccountEditor(account); }} onAddAccount={() => openAccountEditor()} onAddTransaction={openTransactionEditor} onDeleteTransaction={deleteTransaction} onEditTransaction={openTransactionForEdit} />}
+          </div>
         </main>
 
         <aside className={`right-rail ${rightEditor ? 'editing' : ''} ${user && page === 'assistant' && assistantToolsOpen ? 'assistant-tools-visible' : ''} ${rightRailCollapsed ? 'collapsed' : ''}`}>

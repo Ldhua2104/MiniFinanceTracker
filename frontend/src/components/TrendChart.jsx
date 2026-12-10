@@ -64,8 +64,8 @@ export function TrendChart({ account, points, t, locale }) {
             const yy = y(BigInt(Math.round(tick)));
             return <g key={index}><line x1={left} x2={width - right} y1={yy} y2={yy} className="chart-gridline" /><text x={left - 9} y={yy + 4} textAnchor="end" className="chart-axis-label">{formatTick(tick)}</text></g>;
           })}
-          <path d={smoothPath('income')} className="chart-line income-line" />
-          <path d={smoothPath('expense')} className="chart-line expense-line" />
+          <path d={smoothPath('income')} pathLength="1" className="chart-line income-line" />
+          <path d={smoothPath('expense')} pathLength="1" className="chart-line expense-line" />
           {points.map((point, index) => <g key={point.date}>
             <circle cx={x(index)} cy={y(point.income)} r="4" className="chart-point income-point" />
             <circle cx={x(index)} cy={y(point.expense)} r="4" className="chart-point expense-point" />
