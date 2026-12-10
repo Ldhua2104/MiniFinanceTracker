@@ -3053,6 +3053,15 @@ h2 {
     cursor: pointer;
 }
 
+.assistant-persistence-status {
+    margin-left: auto;
+    text-align: right;
+}
+
+.assistant-persistence-status.error {
+    color: var(--danger, #b95d58);
+}
+
 .activity-page .page-heading {
     margin-bottom: 17px;
 }

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import argon2 from 'argon2';
 import { z } from 'zod';
 import Decimal from 'decimal.js';
-import { Account, AiSettings, Budget, Category, IncomeSource, Transaction, User, UserProfile } from '../models/index.js';
+import { Account, AiSettings, AssistantConversation, Budget, Category, IncomeSource, Transaction, User, UserActivity, UserProfile } from '../models/index.js';
 import { MAX_IMAGE_BYTES, profileInput, registerInput } from '../domain/validation.js';
 import { CURRENCIES } from '../domain/constants.js';
 import { requireCsrf } from '../middleware/csrf.js';
@@ -24,11 +24,34 @@ const userStorageRoot = fileURLToPath(new URL('../../storage/users/', import.met
 const assistantPromptFile = fileURLToPath(new URL('../prompts/assistant-system.md', import.meta.url));
 const transactionDraftPromptFile = fileURLToPath(new URL('../prompts/transaction-draft-system.md', import.meta.url));
 const userStorageDirectory = (userId, area) => path.join(userStorageRoot, String(userId), area);
+
+async function recordUserActivity(user) {
+  if (user.role !== 'user') return;
+  const now = new Date();
+  try {
+    await UserActivity.updateOne(
+      { userId: user._id, date: now.toISOString().slice(0, 10) },
+      { $set: { lastSeenAt: now } },
+      { upsert: true, setDefaultsOnInsert: true }
+    );
+  } catch (error) {
+    if (error?.code === 11000) {
+      await UserActivity.updateOne(
+        { userId: user._id, date: now.toISOString().slice(0, 10) },
+        { $set: { lastSeenAt: now } }
+      ).catch(() => {});
+      return;
+    }
+    // Activity metrics are operational telemetry and must not block sign-in.
+    console.warn(JSON.stringify({ event: 'user_activity_record_failed', userId: String(user._id), errorCode: error.code || 'ACTIVITY_WRITE_FAILED' }));
+  }
+}
 const avatarPathPattern = /^\/api\/v1\/auth\/avatars\/([a-f\d-]{36})\.(png|jpg|webp|gif)$/i;
 const transactionImageInput = z.object({
   image: z.string().max(Math.ceil(MAX_IMAGE_BYTES / 3) * 4 + 32).regex(/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/)
 }).strict();
 const transactionImagePath = z.string().max(180).regex(/^\/api\/v1\/auth\/transaction-images\/[a-f\d-]{36}\.(?:png|jpg|webp|gif)$/i);
+const assistantImagePath = z.string().max(180).regex(/^\/api\/v1\/auth\/assistant-images\/[a-f\d-]{36}\.(?:png|jpg|webp|gif)$/i);
 const transactionDraftImage = z.string()
   .max(Math.ceil(MAX_IMAGE_BYTES / 3) * 4 + 32)
   .regex(/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/)
@@ -269,6 +292,7 @@ authRouter.post('/register', requireCsrf, async (req, res, next) => {
     await ensureUserFolders(user._id);
     const avatarPath = input.avatar ? await storeAvatar(user._id, input.avatar) : '';
     await UserProfile.create({ userId: user._id, username: input.username, avatarPath, baseCurrency: input.baseCurrency, timezone: input.timezone });
+    await recordUserActivity(user);
     sendSession(res, user);
     res.status(201).json({ data: await publicUser(user), meta: { requestId: req.requestId } });
   } catch (error) {
@@ -293,6 +317,7 @@ authRouter.post('/login', requireCsrf, async (req, res, next) => {
     if (!user || !valid || user.status !== 'active') {
       return res.status(401).json({ error: { code: 'INVALID_CREDENTIALS', message: 'Email or password is incorrect' }, meta: { requestId: req.requestId } });
     }
+    await recordUserActivity(user);
     sendSession(res, user);
     res.json({ data: await publicUser(user), meta: { requestId: req.requestId } });
   } catch (error) {
@@ -304,7 +329,10 @@ authRouter.post('/login', requireCsrf, async (req, res, next) => {
 });
 
 authRouter.get('/me', requireUser, async (req, res, next) => {
-  try { res.json({ data: await publicUser(req.user), meta: { requestId: req.requestId } }); }
+  try {
+    await recordUserActivity(req.user);
+    res.json({ data: await publicUser(req.user), meta: { requestId: req.requestId } });
+  }
   catch (error) { next(error); }
 });
 
@@ -670,7 +698,7 @@ const assistantChatInput = z.object({
   messages: z.array(z.object({
     role: z.enum(['user', 'assistant']),
     content: z.string().trim().max(8000),
-    images: z.array(transactionDraftImage).max(4).optional().default([])
+    images: z.array(z.union([transactionDraftImage, assistantImagePath])).max(4).optional().default([])
   }).strict()).min(1).max(40),
   selectedAccountId: z.string().uuid().optional().default(''),
   language: z.enum(['zh', 'en']).optional() // Accepted for older clients; language is inferred from conversation text.
@@ -685,8 +713,122 @@ const assistantChatInput = z.object({
   if (messages.reduce((total, message) => total + message.content.length, 0) > 30000) {
     context.addIssue({ code: 'custom', path: ['messages'], message: 'The conversation is too long' });
   }
-  const totalImageBytes = messages.reduce((total, message) => total + message.images.reduce((sum, image) => sum + Buffer.from(image.slice(image.indexOf(',') + 1), 'base64').length, 0), 0);
+  const totalImageBytes = messages.reduce((total, message) => total + message.images.reduce((sum, image) => image.startsWith('data:') ? sum + Buffer.from(image.slice(image.indexOf(',') + 1), 'base64').length : sum, 0), 0);
   if (totalImageBytes > 20 * MAX_IMAGE_BYTES) context.addIssue({ code: 'custom', path: ['messages'], message: 'Attached images exceed the request size limit' });
+});
+
+const assistantConversationInput = z.object({
+  id: z.string().uuid(),
+  title: z.string().trim().min(1).max(120),
+  createdAt: z.string().datetime(),
+  messages: z.array(z.object({
+    id: z.string().min(1).max(80),
+    role: z.enum(['user', 'assistant']),
+    content: z.string().max(8000).default(''),
+    images: z.array(z.union([transactionDraftImage, assistantImagePath])).max(4).default([]),
+    report: z.unknown().optional(),
+    incomplete: z.boolean().optional().default(false),
+    undoActionKey: z.string().max(80).optional().default(''),
+    createdAt: z.string().datetime()
+  }).strict()).max(200),
+  tokenUsage: z.array(z.object({
+    inputTokens: z.number().int().min(0).max(100000000),
+    outputTokens: z.number().int().min(0).max(100000000),
+    totalTokens: z.number().int().min(0).max(200000000),
+    modelId: z.string().max(80).default(''),
+    modelName: z.string().max(120).default(''),
+    createdAt: z.string().datetime()
+  }).strict()).max(1000).default([])
+}).strict().superRefine((conversation, context) => {
+  const imageBytes = conversation.messages.reduce((total, message) => total + message.images.reduce((sum, image) => image.startsWith('data:') ? sum + Buffer.from(image.slice(image.indexOf(',') + 1), 'base64').length : sum, 0), 0);
+  if (imageBytes > 20 * MAX_IMAGE_BYTES) context.addIssue({ code: 'custom', path: ['messages'], message: 'Attached images exceed the request size limit' });
+});
+
+function publicAssistantConversation(conversation) {
+  return {
+    id: conversation.conversationId,
+    title: conversation.title,
+    createdAt: conversation.createdAt.toISOString(),
+    messages: conversation.messages.map((message) => ({
+      id: message.id,
+      role: message.role,
+      content: message.content,
+      images: message.images,
+      ...(message.report ? { report: message.report } : {}),
+      ...(message.incomplete ? { incomplete: true } : {}),
+      ...(message.undoActionKey ? { undoActionKey: message.undoActionKey } : {}),
+      createdAt: message.createdAt.toISOString()
+    })),
+    tokenUsage: conversation.tokenUsage.map((usage) => ({ ...(usage.toObject ? usage.toObject() : usage), createdAt: new Date(usage.createdAt).toISOString() }))
+  };
+}
+
+authRouter.get('/assistant/conversations', requireUser, async (req, res, next) => {
+  try {
+    const conversations = await AssistantConversation.find({ userId: req.user._id }).sort({ updatedAt: -1 }).limit(100).lean();
+    res.json({ data: conversations.map(publicAssistantConversation), meta: { requestId: req.requestId } });
+  } catch (error) { next(error); }
+});
+
+authRouter.put('/assistant/conversations/:conversationId', requireCsrf, requireUser, async (req, res, next) => {
+  try {
+    if (req.params.conversationId !== req.body?.id) return res.status(400).json({ error: { code: 'AI_CONVERSATION_ID_MISMATCH' }, meta: { requestId: req.requestId } });
+    const parsed = assistantConversationInput.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: { code: 'AI_CONVERSATION_INVALID_INPUT', issues: parsed.error.issues.map(({ path: issuePath, message }) => ({ path: issuePath.join('.'), message })) }, meta: { requestId: req.requestId } });
+    const conversation = parsed.data;
+    const imageRoot = userStorageDirectory(req.user.id, 'assistant');
+    await mkdir(imageRoot, { recursive: true });
+    const savedMessages = [];
+    for (const message of conversation.messages) {
+      const images = [];
+      for (const image of message.images) {
+        if (!image.startsWith('data:')) {
+          const referenced = await AssistantConversation.exists({ userId: req.user._id, conversationId: conversation.id, 'messages.images': image });
+          if (!referenced) return res.status(400).json({ error: { code: 'AI_CONVERSATION_IMAGE_INVALID' }, meta: { requestId: req.requestId } });
+          images.push(image);
+          continue;
+        }
+        const match = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/.exec(image);
+        const buffer = match ? Buffer.from(match[2], 'base64') : null;
+        if (!match || !buffer || buffer.length > MAX_IMAGE_BYTES || !imageSignatureIsValid(match[1], buffer)) return res.status(400).json({ error: { code: 'AI_CONVERSATION_IMAGE_INVALID' }, meta: { requestId: req.requestId } });
+        const extension = match[1] === 'image/jpeg' ? 'jpg' : match[1].slice('image/'.length);
+        const filename = `${randomUUID()}.${extension}`;
+        await writeFile(path.join(imageRoot, filename), buffer, { flag: 'wx' });
+        images.push(`/api/v1/auth/assistant-images/${filename}`);
+      }
+      savedMessages.push({ ...message, images, createdAt: new Date(message.createdAt), ...(message.report === undefined ? {} : { report: message.report }) });
+    }
+    const saved = await AssistantConversation.findOneAndUpdate(
+      { userId: req.user._id, conversationId: conversation.id },
+      { $set: { title: conversation.title, createdAt: new Date(conversation.createdAt), messages: savedMessages, tokenUsage: conversation.tokenUsage.map((usage) => ({ ...usage, createdAt: new Date(usage.createdAt) })) } },
+      { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true }
+    );
+    res.json({ data: publicAssistantConversation(saved), meta: { requestId: req.requestId } });
+  } catch (error) { next(error); }
+});
+
+authRouter.delete('/assistant/conversations/:conversationId', requireCsrf, requireUser, async (req, res, next) => {
+  try {
+    const deleted = await AssistantConversation.findOneAndDelete({ userId: req.user._id, conversationId: req.params.conversationId });
+    if (deleted) {
+      const imageRoot = userStorageDirectory(req.user.id, 'assistant');
+      for (const image of deleted.messages.flatMap((message) => message.images || [])) {
+        const filename = path.basename(image);
+        if (filename) await unlink(path.join(imageRoot, filename)).catch(() => {});
+      }
+    }
+    res.status(204).end();
+  } catch (error) { next(error); }
+});
+
+authRouter.get('/assistant-images/:filename', requireUser, async (req, res, next) => {
+  try {
+    const imagePath = `/api/v1/auth/assistant-images/${req.params.filename}`;
+    const owned = await AssistantConversation.exists({ userId: req.user._id, 'messages.images': imagePath });
+    if (!owned || !/^[a-f\d-]{36}\.(?:png|jpg|webp|gif)$/i.test(req.params.filename)) return res.status(404).json({ error: { code: 'NOT_FOUND' }, meta: { requestId: req.requestId } });
+    const imageRoot = userStorageDirectory(req.user.id, 'assistant');
+    return res.sendFile(req.params.filename, { root: imageRoot, dotfiles: 'deny' }, (error) => { if (error && !res.headersSent) next(error); });
+  } catch (error) { next(error); }
 });
 
 function detectAssistantLanguage(textOrMessages) {
@@ -1011,11 +1153,29 @@ authRouter.post('/assistant/chat', requireCsrf, requireUser, async (req, res, ne
     if (!parsed.success) {
       return res.status(400).json({ error: { code: 'AI_CHAT_INVALID_INPUT', fields: z.flattenError(parsed.error).fieldErrors }, meta: { requestId: req.requestId } });
     }
-    const invalidChatImage = parsed.data.messages.some((message) => message.images.some((image) => {
-      const match = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/.exec(image);
-      return !match || !imageSignatureIsValid(match[1], Buffer.from(match[2], 'base64'));
-    }));
-    if (invalidChatImage) return res.status(400).json({ error: { code: 'AI_CHAT_INVALID_IMAGE' }, meta: { requestId: req.requestId } });
+    const resolvedChatMessages = [];
+    for (const message of parsed.data.messages) {
+      const imageDataUrls = [];
+      for (const image of message.images) {
+        let dataUrl = image;
+        if (!image.startsWith('data:')) {
+          const owned = await AssistantConversation.exists({ userId: req.user._id, 'messages.images': image });
+          if (!owned) return res.status(400).json({ error: { code: 'AI_CHAT_INVALID_IMAGE' }, meta: { requestId: req.requestId } });
+          const filename = path.basename(image);
+          const bytes = await readFile(path.join(userStorageDirectory(req.user.id, 'assistant'), filename)).catch(() => null);
+          if (!bytes || bytes.length > MAX_IMAGE_BYTES) return res.status(400).json({ error: { code: 'AI_CHAT_INVALID_IMAGE' }, meta: { requestId: req.requestId } });
+          const extension = path.extname(filename).slice(1).toLowerCase();
+          const mimeType = extension === 'jpg' ? 'image/jpeg' : `image/${extension}`;
+          if (!imageSignatureIsValid(mimeType, bytes)) return res.status(400).json({ error: { code: 'AI_CHAT_INVALID_IMAGE' }, meta: { requestId: req.requestId } });
+          dataUrl = `data:${mimeType};base64,${bytes.toString('base64')}`;
+        } else {
+          const match = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/.exec(image);
+          if (!match || !imageSignatureIsValid(match[1], Buffer.from(match[2], 'base64'))) return res.status(400).json({ error: { code: 'AI_CHAT_INVALID_IMAGE' }, meta: { requestId: req.requestId } });
+        }
+        imageDataUrls.push(dataUrl);
+      }
+      resolvedChatMessages.push({ ...message, images: imageDataUrls });
+    }
     const settings = await readAiSettings(req.user._id);
     const modelId = settings.assignments?.conversation;
     if (!modelId) return res.status(400).json({ error: { code: 'AI_CHAT_MODEL_UNASSIGNED' }, meta: { requestId: req.requestId } });
@@ -1030,7 +1190,7 @@ authRouter.post('/assistant/chat', requireCsrf, requireUser, async (req, res, ne
 
     const messages = [
       { role: 'system', content: systemPrompt },
-      ...parsed.data.messages.map(({ role, content, images }) => ({ role, content, ...(images.length ? { imageDataUrls: images } : {}) }))
+      ...resolvedChatMessages.map(({ role, content, images }) => ({ role, content, ...(images.length ? { imageDataUrls: images } : {}) }))
     ];
     let report = null;
     let transactionDraft = null;

@@ -16,7 +16,7 @@ function readConversations(storageKey) {
           && typeof message.content === 'string'
           && (message.content.trim() || message.images?.length)).map((message) => ({
             ...message,
-            images: Array.isArray(message.images) ? message.images.filter((image) => typeof image === 'string' && /^data:image\/(?:png|jpeg|webp|gif);base64,/.test(image)).slice(0, 4) : []
+            images: Array.isArray(message.images) ? message.images.filter((image) => typeof image === 'string' && (/^data:image\/(?:png|jpeg|webp|gif);base64,/.test(image) || /^\/api\/v1\/auth\/assistant-images\/[a-f\d-]{36}\.(?:png|jpg|webp|gif)$/i.test(image))).slice(0, 4) : []
           })).slice(-200) : []
       })) : [];
   } catch {
@@ -27,6 +27,8 @@ function readConversations(storageKey) {
 export function AssistantPage({ user, t, onOpenSettings, toolsOpen, onToggleTools, language, selectedAccountId, onCreateTransactionDraft, onFinanceAction, onUndoStagedAction, activeUndoActionKey, onContextChange }) {
   const storageKey = `mini-finance.ai-conversations.v1${user?.id ? `.${user.id}` : '.anonymous'}`;
   const [storedConversations, setStoredConversations] = useState({ key: '', items: [] });
+  const [conversationLoadKey, setConversationLoadKey] = useState('');
+  const [conversationSaveState, setConversationSaveState] = useState('saved');
   const [selectedId, setSelectedId] = useState('');
   const [model, setModel] = useState(null);
   const [modelState, setModelState] = useState('loading');
@@ -40,11 +42,43 @@ export function AssistantPage({ user, t, onOpenSettings, toolsOpen, onToggleTool
   const [sendError, setSendError] = useState('');
   const messageAreaRef = useRef(null);
   const imageInputRef = useRef(null);
+  const conversationSyncHashes = useRef(new Map());
 
   useEffect(() => {
     const items = readConversations(storageKey);
     setStoredConversations({ key: storageKey, items });
     setSelectedId(items[0]?.id ?? '');
+    setConversationLoadKey('');
+    let active = true;
+    async function loadRemoteConversations() {
+      if (!user?.id) {
+        if (active) setConversationLoadKey(storageKey);
+        return;
+      }
+      try {
+        const remote = (await apiRequest('/auth/assistant/conversations')).data ?? [];
+        if (!active) return;
+        if (remote.length) {
+          setStoredConversations({ key: storageKey, items: remote });
+          remote.forEach((item) => conversationSyncHashes.current.set(item.id, JSON.stringify(item)));
+          setSelectedId((current) => remote.some((item) => item.id === current) ? current : (remote[0]?.id ?? ''));
+        } else if (items.length) {
+          const migrated = [];
+          for (const item of items.slice(0, 100)) {
+            try {
+              migrated.push((await apiRequest(`/auth/assistant/conversations/${encodeURIComponent(item.id)}`, { method: 'PUT', body: JSON.stringify(item) })).data);
+            } catch { /* Preserve local history if an item cannot be migrated. */ }
+          }
+          if (active && migrated.length) {
+            migrated.forEach((item) => conversationSyncHashes.current.set(item.id, JSON.stringify(item)));
+            setStoredConversations({ key: storageKey, items: migrated });
+          }
+        }
+      } catch { /* The browser copy remains available when the API cannot be reached. */ }
+      if (active) setConversationLoadKey(storageKey);
+    }
+    void loadRemoteConversations();
+    return () => { active = false; };
   }, [storageKey]);
 
   useEffect(() => {
@@ -52,6 +86,34 @@ export function AssistantPage({ user, t, onOpenSettings, toolsOpen, onToggleTool
       try { localStorage.setItem(storageKey, JSON.stringify(storedConversations.items)); } catch { /* Keep the active conversation usable if browser storage is full. */ }
     }
   }, [storedConversations, storageKey]);
+
+  useEffect(() => {
+    if (!user?.id || conversationLoadKey !== storageKey || storedConversations.key !== storageKey) return undefined;
+    const pending = storedConversations.items.slice(0, 100)
+      .filter((item) => conversationSyncHashes.current.get(item.id) !== JSON.stringify(item));
+    if (!pending.length) return undefined;
+    setConversationSaveState('saving');
+    const timer = window.setTimeout(async () => {
+      const savedItems = await Promise.all(pending.map(async (conversation) => {
+        try {
+          const saved = (await apiRequest(`/auth/assistant/conversations/${encodeURIComponent(conversation.id)}`, { method: 'PUT', body: JSON.stringify(conversation) })).data;
+          conversationSyncHashes.current.set(saved.id, JSON.stringify(saved));
+          return saved;
+        } catch { return { id: conversation.id, failed: true }; }
+      }));
+      const failed = savedItems.some((item) => item.failed);
+      const savedById = new Map(savedItems.filter((item) => item && !item.failed).map((item) => [item.id, item]));
+      setStoredConversations((current) => ({
+        ...current,
+        items: current.items.map((item) => {
+          const saved = savedById.get(item.id);
+          return saved && JSON.stringify(item) === JSON.stringify(pending.find((entry) => entry.id === item.id)) ? saved : item;
+        })
+      }));
+      setConversationSaveState(failed ? 'error' : 'saved');
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [storedConversations, storageKey, user?.id, conversationLoadKey]);
 
   useEffect(() => {
     let active = true;
@@ -122,6 +184,8 @@ export function AssistantPage({ user, t, onOpenSettings, toolsOpen, onToggleTool
 
   function deleteConversation(id) {
     if (!window.confirm(t('confirmDeleteConversation'))) return;
+    conversationSyncHashes.current.delete(id);
+    if (user?.id) void apiRequest(`/auth/assistant/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
     const next = conversations.filter((item) => item.id !== id);
     setStoredConversations((current) => ({ ...current, key: storageKey, items: next }));
     if (selectedId === id) setSelectedId(next[0]?.id ?? '');
@@ -269,7 +333,7 @@ export function AssistantPage({ user, t, onOpenSettings, toolsOpen, onToggleTool
             <textarea id="assistant-composer" rows="2" value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') sendMessage(event); }} disabled={!user || !selectedConversation || sending} placeholder={!user ? t('assistantSignInRequired') : !selectedConversation ? t('assistantCreateConversationHint') : t('assistantInputHint')} aria-describedby="assistant-status" maxLength={8000} />
             <button type="submit" className="assistant-send-button" disabled={!user || !selectedConversation || (!draft.trim() && !pendingImages.length) || sending || modelState !== 'ready'} aria-label={t('sendMessage')} title={t('sendMessage')}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12 20 4l-4 16-4-6-8-2Z" /><path d="m12 14 8-10" /></svg></button>
           </form>
-          <div className="assistant-composer-footer" id="assistant-status"><span>{!user ? t('assistantSignInRequired') : sending ? t('assistantSending') : modelState !== 'ready' ? t(modelState === 'missing-key' ? 'assistantModelMissingKey' : modelState === 'unassigned' ? 'assistantModelUnassigned' : 'assistantModelUnavailable') : t('assistantInputHint')}</span><button type="button" onClick={onOpenSettings}>{t('configureAi')}</button></div>
+          <div className="assistant-composer-footer" id="assistant-status"><span>{!user ? t('assistantSignInRequired') : sending ? t('assistantSending') : modelState !== 'ready' ? t(modelState === 'missing-key' ? 'assistantModelMissingKey' : modelState === 'unassigned' ? 'assistantModelUnassigned' : 'assistantModelUnavailable') : t('assistantInputHint')}</span><span className={`assistant-persistence-status ${conversationSaveState}`} role="status">{user ? t(conversationSaveState === 'saving' ? 'assistantConversationSaving' : conversationSaveState === 'error' ? 'assistantConversationSaveFailed' : 'assistantConversationSaved') : ''}</span><button type="button" onClick={onOpenSettings}>{t('configureAi')}</button></div>
         </div>
       </section>
     </div>

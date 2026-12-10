@@ -94,12 +94,21 @@ export async function apiStream(path, options = {}, onEvent) {
       error.requestId = payload?.meta?.requestId;
       throw error;
     }
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.toLowerCase().includes('text/event-stream')) {
+      const payload = await response.json().catch(() => null);
+      const error = new Error(payload?.error?.message ?? 'The server did not return a streaming response');
+      error.code = payload?.error?.code ?? 'AI_STREAM_INVALID_RESPONSE';
+      error.status = response.status;
+      throw error;
+    }
     if (!response.body) throw new Error('Streaming response is unavailable in this browser');
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = '';
     let eventName = 'message';
     let dataLines = [];
+    let receivedDone = false;
     const dispatch = () => {
       if (!dataLines.length) { eventName = 'message'; return; }
       let data = {};
@@ -110,6 +119,7 @@ export async function apiStream(path, options = {}, onEvent) {
         error.requestId = data.requestId;
         throw error;
       }
+      if (eventName === 'done') receivedDone = true;
       onEvent?.(eventName, data);
       eventName = 'message';
       dataLines = [];
@@ -128,10 +138,17 @@ export async function apiStream(path, options = {}, onEvent) {
         }
         if (done) break;
       }
-      if (buffer.trim()) {
-        if (buffer.startsWith('data:')) dataLines.push(buffer.slice(5).trimStart());
+      if (buffer) {
+        const line = buffer.replace(/\r$/, '');
+        if (line.startsWith('event:')) eventName = line.slice(6).trim();
+        else if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
       }
       dispatch();
+      if (!receivedDone) {
+        const error = new Error('The server stream ended before completion');
+        error.code = 'AI_STREAM_INCOMPLETE';
+        throw error;
+      }
       return;
     } catch (error) {
       await reader.cancel().catch(() => {});

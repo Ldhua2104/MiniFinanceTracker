@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { connectDatabase, disconnectDatabase } from './connect.js';
-import { User, UserProfile, Account, Category, IncomeSource, Transaction, Budget, Notification, EmailJob, AiAnalysis, AiSettings, EmailVerification } from '../models/index.js';
+import { User, UserProfile, Account, Category, IncomeSource, Transaction, Budget, Notification, EmailJob, EmailTask, EmailDelivery, EmailDraft, AiAnalysis, AiSettings, AssistantConversation, EmailVerification, UserActivity, AdminAuditLog } from '../models/index.js';
 
 const definitions = [
   [User, { bsonType: 'object', required: ['email', 'passwordHash', 'role', 'status'], properties: {
@@ -40,6 +40,19 @@ const definitions = [
   [EmailJob, { bsonType: 'object', required: ['notificationId', 'status', 'attempts', 'idempotencyKey'], properties: {
     notificationId: { bsonType: 'objectId' }, status: { enum: ['pending', 'processing', 'accepted', 'failed', 'skipped'] }, attempts: { bsonType: 'int', minimum: 0, maximum: 3 }, idempotencyKey: { bsonType: 'string' }
   } }],
+  [EmailTask, { bsonType: 'object', required: ['createdBy', 'recipientUserId', 'subject', 'bodyHtml', 'scheduleType', 'status'], properties: {
+    createdBy: { bsonType: 'objectId' }, recipientUserId: { bsonType: 'objectId' }, subject: { bsonType: 'string', maxLength: 160 }, bodyHtml: { bsonType: 'string', maxLength: 20000 }, bodyText: { bsonType: 'string', maxLength: 10000 },
+    scheduleType: { enum: ['once', 'daily', 'weekly', 'monthly'] }, status: { enum: ['scheduled', 'paused', 'completed', 'failed', 'cancelled'] }, nextRunAt: { bsonType: ['date', 'null'] }, retryAt: { bsonType: ['date', 'null'] },
+    attempts: { bsonType: 'int', minimum: 0, maximum: 3 }, leaseUntil: { bsonType: ['date', 'null'] }, workerId: { bsonType: ['string', 'null'], maxLength: 100 },
+    lastDeliveryStatus: { enum: ['queued', 'sent', 'failed', 'skipped'] }, lastErrorCode: { bsonType: 'string', maxLength: 100 }, lastSentAt: { bsonType: ['date', 'null'] }
+  } }],
+  [EmailDelivery, { bsonType: 'object', required: ['taskId', 'recipientUserId', 'occurrenceAt', 'status', 'attempts', 'idempotencyKey'], properties: {
+    taskId: { bsonType: 'objectId' }, recipientUserId: { bsonType: 'objectId' }, occurrenceAt: { bsonType: 'date' }, status: { enum: ['sending', 'sent', 'failed', 'skipped'] },
+    attempts: { bsonType: 'int', minimum: 0, maximum: 3 }, providerEmailId: { bsonType: 'string', maxLength: 200 }, errorCode: { bsonType: 'string', maxLength: 100 }, idempotencyKey: { bsonType: 'string', maxLength: 128 }, sentAt: { bsonType: ['date', 'null'] }
+  } }],
+  [EmailDraft, { bsonType: 'object', required: ['createdBy'], properties: {
+    createdBy: { bsonType: 'objectId' }, recipientUserId: { bsonType: ['objectId', 'null'] }, subject: { bsonType: 'string', maxLength: 160 }, bodyHtml: { bsonType: 'string', maxLength: 20000 }
+  } }],
   [AiAnalysis, { bsonType: 'object', required: ['userId', 'month', 'dataRevision', 'status', 'inputSummary'], properties: {
     userId: { bsonType: 'objectId' }, month: { bsonType: 'string', pattern: '^\\d{4}-(0[1-9]|1[0-2])$' }, dataRevision: { bsonType: ['int', 'long'], minimum: 0 }, status: { enum: ['pending', 'processing', 'completed', 'failed'] }, inputSummary: { bsonType: 'object' }
   } }],
@@ -48,8 +61,23 @@ const definitions = [
       ciphertext: { bsonType: 'string' }, iv: { bsonType: 'string' }, authTag: { bsonType: 'string' }, keyVersion: { bsonType: ['int', 'long', 'double'], minimum: 1 }
     } }
   } }],
+  [AssistantConversation, { bsonType: 'object', required: ['userId', 'conversationId', 'title', 'createdAt', 'messages', 'tokenUsage'], properties: {
+    userId: { bsonType: 'objectId' }, conversationId: { bsonType: 'string', maxLength: 80 }, title: { bsonType: 'string', maxLength: 120 },
+    messages: { bsonType: 'array', maxItems: 200, items: { bsonType: 'object', required: ['id', 'role', 'content', 'images', 'createdAt'], properties: {
+      id: { bsonType: 'string', maxLength: 80 }, role: { enum: ['user', 'assistant'] }, content: { bsonType: 'string', maxLength: 8000 }, images: { bsonType: 'array', maxItems: 4, items: { bsonType: 'string', maxLength: 180 } },
+      report: { bsonType: 'object' }, incomplete: { bsonType: 'bool' }, undoActionKey: { bsonType: 'string', maxLength: 80 }, createdAt: { bsonType: 'date' }
+    } } },
+    tokenUsage: { bsonType: 'array', maxItems: 1000 }, createdAt: { bsonType: 'date' }
+  } }],
   [EmailVerification, { bsonType: 'object', required: ['userId', 'codeHash', 'expiresAt', 'attempts'], properties: {
     userId: { bsonType: 'objectId' }, codeHash: { bsonType: 'string' }, expiresAt: { bsonType: 'date' }, attempts: { bsonType: 'int', minimum: 0, maximum: 5 }, consumedAt: { bsonType: ['date', 'null'] }
+  } }],
+  [UserActivity, { bsonType: 'object', required: ['userId', 'date', 'lastSeenAt'], properties: {
+    userId: { bsonType: 'objectId' }, date: { bsonType: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }, lastSeenAt: { bsonType: 'date' }
+  } }],
+  [AdminAuditLog, { bsonType: 'object', required: ['actorUserId', 'targetUserId', 'action', 'previousStatus', 'newStatus'], properties: {
+    actorUserId: { bsonType: 'objectId' }, targetUserId: { bsonType: 'objectId' }, action: { enum: ['account_status_changed'] },
+    previousStatus: { enum: ['active', 'disabled'] }, newStatus: { enum: ['active', 'disabled'] }, requestId: { bsonType: 'string', maxLength: 100 }
   } }],
 ];
 const validatorsOnly = process.argv.includes('--validators-only');
