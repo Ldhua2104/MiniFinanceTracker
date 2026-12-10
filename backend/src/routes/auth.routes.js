@@ -14,6 +14,7 @@ import { requireUser, SESSION_COOKIE, CSRF_COOKIE, sessionCookieOptions, clearSe
 import { decryptAiSettings, encryptAiSettings } from '../services/ai-settings-crypto.js';
 import { isAiProbeRetryable, probeAiModel, requestAiToolCalls, streamAiChat } from '../services/ai-probe.js';
 import { getMonthlyReport, resolveReportMonth } from '../services/finance-report.js';
+import { isValidTimeZone } from '../services/email-schedule.js';
 
 export const authRouter = Router();
 authRouter.use((_req, res, next) => {
@@ -180,7 +181,10 @@ async function publicUser(user) {
     baseCurrency: profile?.baseCurrency || 'USD',
     timezone: profile?.timezone || 'UTC',
     emailVerified: Boolean(user.emailVerifiedAt),
-    emailAlertsEnabled: profile?.emailAlertsEnabled || false
+    interfaceLanguage: profile?.interfaceLanguage || '',
+    emailAlertsEnabled: profile?.emailAlertsEnabled || false,
+    emailReminderIntervalDays: profile?.emailReminderIntervalDays ?? 7,
+    emailReminderTime: profile?.emailReminderTime || '18:00'
   };
 }
 
@@ -291,7 +295,7 @@ authRouter.post('/register', requireCsrf, async (req, res, next) => {
     });
     await ensureUserFolders(user._id);
     const avatarPath = input.avatar ? await storeAvatar(user._id, input.avatar) : '';
-    await UserProfile.create({ userId: user._id, username: input.username, avatarPath, baseCurrency: input.baseCurrency, timezone: input.timezone });
+    await UserProfile.create({ userId: user._id, username: input.username, avatarPath, baseCurrency: input.baseCurrency, timezone: input.timezone, interfaceLanguage: input.interfaceLanguage });
     await recordUserActivity(user);
     sendSession(res, user);
     res.status(201).json({ data: await publicUser(user), meta: { requestId: req.requestId } });
@@ -362,6 +366,54 @@ authRouter.patch('/profile', requireCsrf, requireUser, async (req, res, next) =>
     if (error.code === 'IMAGE_TOO_LARGE' || error.code === 'INVALID_AVATAR') {
       return res.status(400).json({ error: { code: error.code, message: error.message }, meta: { requestId: req.requestId } });
     }
+    next(error);
+  }
+});
+
+const reminderPreferencesInput = z.object({
+  enabled: z.boolean(),
+  intervalDays: z.union([z.literal(3), z.literal(7), z.literal(14), z.literal(30)]),
+  reminderTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+  timeZone: z.string().min(1).max(64),
+  interfaceLanguage: z.enum(['zh', 'en'])
+}).strict();
+
+authRouter.patch('/email-reminder-preferences', requireCsrf, requireUser, async (req, res, next) => {
+  try {
+    const input = reminderPreferencesInput.parse(req.body);
+    if (!isValidTimeZone(input.timeZone)) return res.status(400).json({ error: { code: 'INVALID_TIME_ZONE', message: 'Choose a valid time zone' }, meta: { requestId: req.requestId } });
+    const profile = await UserProfile.findOneAndUpdate(
+      { userId: req.user._id },
+      { $set: {
+        emailAlertsEnabled: input.enabled,
+        emailReminderIntervalDays: input.intervalDays,
+        emailReminderTime: input.reminderTime,
+        timezone: input.timeZone,
+        interfaceLanguage: input.interfaceLanguage,
+        ...(input.enabled ? {} : { emailReminderRetryAt: null, emailReminderAttempts: 0 })
+      } },
+      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
+    );
+    res.json({ data: {
+      enabled: profile.emailAlertsEnabled,
+      intervalDays: profile.emailReminderIntervalDays,
+      reminderTime: profile.emailReminderTime,
+      timeZone: profile.timezone,
+      interfaceLanguage: profile.interfaceLanguage
+    }, meta: { requestId: req.requestId } });
+  } catch (error) {
+    if (error instanceof z.ZodError) return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Please check the submitted fields', fields: z.flattenError(error).fieldErrors }, meta: { requestId: req.requestId } });
+    next(error);
+  }
+});
+
+authRouter.patch('/interface-language', requireCsrf, requireUser, async (req, res, next) => {
+  try {
+    const input = z.object({ language: z.enum(['zh', 'en']) }).strict().parse(req.body);
+    await UserProfile.findOneAndUpdate({ userId: req.user._id }, { $set: { interfaceLanguage: input.language } }, { upsert: true, runValidators: true, setDefaultsOnInsert: true });
+    res.json({ data: { interfaceLanguage: input.language }, meta: { requestId: req.requestId } });
+  } catch (error) {
+    if (error instanceof z.ZodError) return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Choose a supported interface language' }, meta: { requestId: req.requestId } });
     next(error);
   }
 });

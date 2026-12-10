@@ -44,6 +44,9 @@ export function normalizeAiSettings(settings) {
 export function SettingsPage({ t, language, setLanguage, theme, setTheme, timeFormat, setTimeFormat, user, onStartMigration }) {
   const [migrationNotice, setMigrationNotice] = useState('');
   const [migrationWorking, setMigrationWorking] = useState(false);
+  const [reminderPreferences, setReminderPreferences] = useState({ enabled: false, intervalDays: 7, reminderTime: '18:00' });
+  const [reminderSaving, setReminderSaving] = useState(false);
+  const [reminderStatus, setReminderStatus] = useState('');
   const [aiConfig, setAiConfig] = useState(emptyAiSettings);
   const [providerDraft, setProviderDraft] = useState({ type: 'openai', endpoint: '', apiKey: '' });
   const [modelDraft, setModelDraft] = useState({ providerId: '', name: '', customName: '' });
@@ -62,6 +65,39 @@ export function SettingsPage({ t, language, setLanguage, theme, setTheme, timeFo
   const [editingOriginalKey, setEditingOriginalKey] = useState('');
   const [aiSaveStatus, setAiSaveStatus] = useState('');
   const lastAiSaveFailure = useRef('');
+
+  useEffect(() => {
+    setReminderPreferences({
+      enabled: Boolean(user?.emailAlertsEnabled),
+      intervalDays: [3, 7, 14, 30].includes(user?.emailReminderIntervalDays) ? user.emailReminderIntervalDays : 7,
+      reminderTime: user?.emailReminderTime || '18:00'
+    });
+    setReminderStatus('');
+  }, [user]);
+
+  async function saveReminderPreferences(event) {
+    event.preventDefault();
+    if (!user || reminderSaving) return;
+    setReminderSaving(true);
+    setReminderStatus('');
+    try {
+      await apiRequest('/auth/email-reminder-preferences', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          enabled: reminderPreferences.enabled,
+          intervalDays: Number(reminderPreferences.intervalDays),
+          reminderTime: reminderPreferences.reminderTime,
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+          interfaceLanguage: language
+        })
+      });
+      setReminderStatus(t('emailReminderSaved'));
+    } catch {
+      setReminderStatus(t('emailReminderSaveFailed'));
+    } finally {
+      setReminderSaving(false);
+    }
+  }
 
   async function openFinanceMigration() {
     setMigrationNotice('');
@@ -374,6 +410,13 @@ export function SettingsPage({ t, language, setLanguage, theme, setTheme, timeFo
       <label className="settings-row"><span><strong>{t('theme')}</strong><small>{t('themeHint')}</small></span><select value={theme} onChange={(event) => setTheme(event.target.value)}><option value="light">{t('light')}</option><option value="dark">{t('dark')}</option></select></label>
       <label className="settings-row"><span><strong>{t('timeFormat')}</strong><small>{t('timeFormatHint')}</small></span><select value={timeFormat} onChange={(event) => setTimeFormat(event.target.value)}><option value="12">{t('hourFormat12')}</option><option value="24">{t('hourFormat24')}</option></select></label>
     </div>
+    {user && <form className="panel settings-panel email-reminder-settings" onSubmit={saveReminderPreferences}>
+      <div className="email-reminder-heading"><h3>{t('emailReminderTitle')}</h3><p>{t('emailReminderHint')}</p></div>
+      <label className="settings-row email-reminder-toggle"><span><strong>{t('emailReminderEnable')}</strong><small>{t('emailReminderEnableHint')}</small></span><input type="checkbox" checked={reminderPreferences.enabled} onChange={(event) => setReminderPreferences((current) => ({ ...current, enabled: event.target.checked }))} /></label>
+      <label className="settings-row"><span><strong>{t('emailReminderInterval')}</strong></span><select value={reminderPreferences.intervalDays} onChange={(event) => setReminderPreferences((current) => ({ ...current, intervalDays: Number(event.target.value) }))}><option value="3">3 {t('emailReminderDays')}</option><option value="7">7 {t('emailReminderDays')}</option><option value="14">14 {t('emailReminderDays')}</option><option value="30">30 {t('emailReminderDays')}</option></select></label>
+      <label className="settings-row"><span><strong>{t('emailReminderTime')}</strong><small>{t('emailReminderTimeHint').replace('{timezone}', Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')}</small></span><input className="email-reminder-time" type="time" required value={reminderPreferences.reminderTime} onChange={(event) => setReminderPreferences((current) => ({ ...current, reminderTime: event.target.value }))} /></label>
+      <div className="email-reminder-actions"><span role="status">{reminderStatus}</span><button className="primary-button" type="submit" disabled={reminderSaving}>{reminderSaving ? t('emailReminderSaving') : t('emailReminderSave')}</button></div>
+    </form>}
     {user && <section className="ai-settings-section">
       <header className="ai-settings-heading"><div><div className="eyebrow">{t('aiManagement')}</div><h2>{t('aiConfiguration')}</h2><p>{t('aiSettingsHint')}</p></div>{aiSaveStatus && <small className="ai-save-status">{aiSaveStatus}</small>}</header>
       <article className="panel ai-config-card">

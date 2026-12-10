@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { connectDatabase, disconnectDatabase } from './connect.js';
-import { User, UserProfile, Account, Category, IncomeSource, Transaction, Budget, Notification, EmailJob, EmailTask, EmailDelivery, EmailDraft, AiAnalysis, AiSettings, AssistantConversation, EmailVerification, UserActivity, AdminAuditLog } from '../models/index.js';
+import { User, UserProfile, Account, Category, IncomeSource, Transaction, Budget, Notification, EmailJob, EmailTask, EmailDelivery, EmailProviderEvent, EmailDraft, AiAnalysis, AiSettings, AssistantConversation, EmailVerification, UserActivity, AdminAuditLog } from '../models/index.js';
 
 const definitions = [
   [User, { bsonType: 'object', required: ['email', 'passwordHash', 'role', 'status'], properties: {
@@ -9,7 +9,11 @@ const definitions = [
   } }],
   [UserProfile, { bsonType: 'object', required: ['userId', 'username', 'baseCurrency', 'timezone'], properties: {
     userId: { bsonType: 'objectId' }, username: { bsonType: 'string', maxLength: 60 }, avatarPath: { bsonType: 'string', maxLength: 180 },
-    baseCurrency: { enum: ['USD', 'EUR', 'CNY', 'GBP'] }, timezone: { bsonType: 'string', maxLength: 64 }, emailAlertsEnabled: { bsonType: 'bool' }
+    baseCurrency: { enum: ['USD', 'EUR', 'CNY', 'GBP'] }, timezone: { bsonType: 'string', maxLength: 64 }, interfaceLanguage: { enum: ['zh', 'en'] },
+    emailAlertsEnabled: { bsonType: 'bool' }, emailReminderIntervalDays: { bsonType: ['int', 'long', 'double'], enum: [3, 7, 14, 30] },
+    emailReminderTime: { bsonType: 'string', pattern: '^(?:[01]\\d|2[0-3]):[0-5]\\d$' }, emailReminderLastSentAt: { bsonType: ['date', 'null'] },
+    emailReminderLastLocalDate: { bsonType: 'string', pattern: '^$|^\\d{4}-\\d{2}-\\d{2}$' }, emailReminderRetryAt: { bsonType: ['date', 'null'] },
+    emailReminderAttempts: { bsonType: ['int', 'long', 'double'], minimum: 0, maximum: 3 }
   } }],
   [Account, { bsonType: 'object', required: ['userId', 'id', 'name', 'currency', 'openingBalance'], properties: {
     userId: { bsonType: 'objectId' }, id: { bsonType: 'string', maxLength: 80 }, name: { bsonType: 'string', maxLength: 60 },
@@ -42,13 +46,17 @@ const definitions = [
   } }],
   [EmailTask, { bsonType: 'object', required: ['createdBy', 'recipientUserId', 'subject', 'bodyHtml', 'scheduleType', 'status'], properties: {
     createdBy: { bsonType: 'objectId' }, recipientUserId: { bsonType: 'objectId' }, subject: { bsonType: 'string', maxLength: 160 }, bodyHtml: { bsonType: 'string', maxLength: 20000 }, bodyText: { bsonType: 'string', maxLength: 10000 },
-    scheduleType: { enum: ['once', 'daily', 'weekly', 'monthly'] }, status: { enum: ['scheduled', 'paused', 'completed', 'failed', 'cancelled'] }, nextRunAt: { bsonType: ['date', 'null'] }, retryAt: { bsonType: ['date', 'null'] },
+    scheduleType: { enum: ['once', 'daily', 'weekly', 'monthly'] }, timeZone: { bsonType: 'string', maxLength: 64 }, localTime: { bsonType: 'string', pattern: '^(|(?:[01]\\d|2[0-3]):[0-5]\\d)$' }, dayOfWeek: { bsonType: ['int', 'long', 'double', 'null'], minimum: 0, maximum: 6 }, dayOfMonth: { bsonType: ['int', 'long', 'double', 'null'], minimum: 1, maximum: 31 }, monthlyRule: { enum: ['date', 'last-day'] },
+    status: { enum: ['scheduled', 'paused', 'completed', 'failed', 'cancelled'] }, nextRunAt: { bsonType: ['date', 'null'] }, retryAt: { bsonType: ['date', 'null'] },
     attempts: { bsonType: 'int', minimum: 0, maximum: 3 }, leaseUntil: { bsonType: ['date', 'null'] }, workerId: { bsonType: ['string', 'null'], maxLength: 100 },
-    lastDeliveryStatus: { enum: ['queued', 'sent', 'failed', 'skipped'] }, lastErrorCode: { bsonType: 'string', maxLength: 100 }, lastSentAt: { bsonType: ['date', 'null'] }
+    lastDeliveryStatus: { enum: ['queued', 'sending', 'accepted', 'sent', 'delayed', 'delivered', 'bounced', 'complained', 'suppressed', 'failed', 'skipped'] }, lastErrorCode: { bsonType: 'string', maxLength: 100 }, lastSentAt: { bsonType: ['date', 'null'] }
   } }],
   [EmailDelivery, { bsonType: 'object', required: ['taskId', 'recipientUserId', 'occurrenceAt', 'status', 'attempts', 'idempotencyKey'], properties: {
-    taskId: { bsonType: 'objectId' }, recipientUserId: { bsonType: 'objectId' }, occurrenceAt: { bsonType: 'date' }, status: { enum: ['sending', 'sent', 'failed', 'skipped'] },
-    attempts: { bsonType: 'int', minimum: 0, maximum: 3 }, providerEmailId: { bsonType: 'string', maxLength: 200 }, errorCode: { bsonType: 'string', maxLength: 100 }, idempotencyKey: { bsonType: 'string', maxLength: 128 }, sentAt: { bsonType: ['date', 'null'] }
+    taskId: { bsonType: 'objectId' }, recipientUserId: { bsonType: 'objectId' }, occurrenceAt: { bsonType: 'date' }, status: { enum: ['sending', 'accepted', 'sent', 'delayed', 'delivered', 'bounced', 'complained', 'suppressed', 'failed', 'skipped'] },
+    attempts: { bsonType: 'int', minimum: 0, maximum: 3 }, providerEmailId: { bsonType: 'string', maxLength: 200 }, errorCode: { bsonType: 'string', maxLength: 100 }, idempotencyKey: { bsonType: 'string', maxLength: 128 }, sentAt: { bsonType: ['date', 'null'] }, lastProviderEventAt: { bsonType: ['date', 'null'] }, lastProviderEventType: { bsonType: 'string', maxLength: 100 }
+  } }],
+  [EmailProviderEvent, { bsonType: 'object', required: ['providerEventId', 'deliveryId', 'eventType', 'occurredAt'], properties: {
+    providerEventId: { bsonType: 'string', maxLength: 120 }, deliveryId: { bsonType: 'objectId' }, eventType: { bsonType: 'string', maxLength: 100 }, occurredAt: { bsonType: 'date' }
   } }],
   [EmailDraft, { bsonType: 'object', required: ['createdBy'], properties: {
     createdBy: { bsonType: 'objectId' }, recipientUserId: { bsonType: ['objectId', 'null'] }, subject: { bsonType: 'string', maxLength: 160 }, bodyHtml: { bsonType: 'string', maxLength: 20000 }

@@ -13,7 +13,7 @@ const envPaths = new Set([
 ]);
 const serverEnvNames = new Set([
   'NODE_ENV', 'PORT', 'MONGODB_URI', 'APP_ORIGIN', 'JWT_SECRET', 'FRANKFURTER_BASE_URL',
-  'AI_CREDENTIALS_ENCRYPTION_KEY', 'RESEND_API_KEY', 'EMAIL_FROM', 'ADMIN_EMAIL', 'ADMIN_PASSWORD'
+  'AI_CREDENTIALS_ENCRYPTION_KEY', 'RESEND_API_KEY', 'RESEND_WEBHOOK_SECRET', 'EMAIL_FROM', 'ADMIN_EMAIL', 'ADMIN_PASSWORD'
 ]);
 for (const envPath of envPaths) {
   try {
@@ -42,6 +42,7 @@ const envSchema = z.object({
     return decoded.length === 32 && decoded.toString('base64') === value;
   }, 'AI_CREDENTIALS_ENCRYPTION_KEY must be a base64-encoded 32-byte key'),
   RESEND_API_KEY: z.string().optional().default(''),
+  RESEND_WEBHOOK_SECRET: z.string().optional().default(''),
   EMAIL_FROM: z.string().optional().default(''),
   ADMIN_EMAIL: z.preprocess((value) => value === '' ? undefined : value, z.string().email().optional()),
   ADMIN_PASSWORD: z.preprocess((value) => value === '' ? undefined : value, z.string().min(12).optional())

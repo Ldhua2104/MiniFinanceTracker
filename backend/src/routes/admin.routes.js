@@ -7,6 +7,7 @@ import { requireCsrf } from '../middleware/csrf.js';
 import { env } from '../config/env.js';
 import { emailHtmlToText, sanitizeEmailHtml } from '../services/email-content.js';
 import { getEmailTaskWorkerStatus } from '../services/email-task-worker.js';
+import { formatLocalDateTime, isValidTimeZone, localDateTimeToUtc, parseLocalDateTime } from '../services/email-schedule.js';
 
 export const adminRouter = Router();
 const CHART_DAYS = 30;
@@ -35,7 +36,7 @@ function escapedRegex(value) {
 adminRouter.use(requireUser, requireAdmin);
 
 adminRouter.get('/email-settings', (_req, res) => {
-  res.json({ data: { configured: Boolean(env.RESEND_API_KEY && env.EMAIL_FROM) }, meta: { requestId: _req.requestId } });
+  res.json({ data: { configured: Boolean(env.RESEND_API_KEY && env.EMAIL_FROM), webhookConfigured: Boolean(env.RESEND_WEBHOOK_SECRET), webhookPath: '/api/v1/webhooks/resend' }, meta: { requestId: _req.requestId } });
 });
 
 adminRouter.get('/email-recipients', async (req, res, next) => {
@@ -121,6 +122,7 @@ adminRouter.get('/email-tasks', async (req, res, next) => {
     const data = tasks.map((task) => ({
       id: String(task._id), recipientUserId: String(task.recipientUserId), maskedEmail: emailByUserId.get(String(task.recipientUserId)) || '',
       subject: task.subject, bodyPreview: (task.bodyText || '').slice(0, 240), scheduleType: task.scheduleType, status: task.status,
+      timeZone: task.timeZone || 'UTC', localTime: task.localTime || '', dayOfWeek: task.dayOfWeek, dayOfMonth: task.dayOfMonth, monthlyRule: task.monthlyRule || 'date',
       nextRunAt: task.nextRunAt, retryAt: task.retryAt, lastDeliveryStatus: task.lastDeliveryStatus,
       lastErrorCode: task.lastErrorCode, lastSentAt: task.lastSentAt, createdAt: task.createdAt
     }));
@@ -134,7 +136,8 @@ adminRouter.get('/email-deliveries', async (req, res, next) => {
     res.json({
       data: deliveries.map((delivery) => ({
         id: String(delivery._id), subject: delivery.taskId?.subject || '', maskedEmail: delivery.recipientUserId?.email ? maskEmail(delivery.recipientUserId.email) : '',
-        status: delivery.status, attempts: delivery.attempts, errorCode: delivery.errorCode, sentAt: delivery.sentAt, createdAt: delivery.createdAt
+        status: delivery.status, attempts: delivery.attempts, errorCode: delivery.errorCode, sentAt: delivery.sentAt,
+        lastEventAt: delivery.lastProviderEventAt, lastEventType: delivery.lastProviderEventType, createdAt: delivery.createdAt
       })),
       meta: { requestId: req.requestId }
     });
@@ -149,22 +152,38 @@ adminRouter.post('/email-tasks', requireCsrf, async (req, res, next) => {
       subject: z.string().trim().min(1).max(160),
       bodyHtml: z.string().min(1).max(20000),
       scheduleType: z.enum(['once', 'daily', 'weekly', 'monthly']),
-      scheduledAt: z.string().datetime({ offset: true })
+      scheduledLocalAt: z.string().regex(/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/),
+      timeZone: z.string().min(1).max(64),
+      monthlyRule: z.enum(['date', 'last-day']).optional().default('date')
     }).strict().safeParse(req.body);
     if (!input.success) return res.status(400).json({ error: { code: 'VALIDATION_ERROR', fields: z.flattenError(input.error).fieldErrors }, meta: { requestId: req.requestId } });
     const recipient = await User.findOne({ _id: input.data.recipientUserId, role: 'user', status: 'active' }).select('_id email');
     if (!recipient) return res.status(404).json({ error: { code: 'RECIPIENT_NOT_FOUND' }, meta: { requestId: req.requestId } });
-    const scheduledAt = new Date(input.data.scheduledAt);
+    if (!isValidTimeZone(input.data.timeZone)) return res.status(400).json({ error: { code: 'INVALID_TIME_ZONE' }, meta: { requestId: req.requestId } });
+    let localParts = parseLocalDateTime(input.data.scheduledLocalAt);
+    if (!localParts) return res.status(400).json({ error: { code: 'INVALID_EMAIL_SCHEDULE' }, meta: { requestId: req.requestId } });
+    if (input.data.scheduleType === 'monthly' && input.data.monthlyRule === 'last-day') {
+      localParts = { ...localParts, day: new Date(Date.UTC(localParts.year, localParts.month, 0)).getUTCDate() };
+    }
+    const scheduledLocalAt = formatLocalDateTime(localParts);
+    let scheduledAt;
+    try { scheduledAt = localDateTimeToUtc(scheduledLocalAt, input.data.timeZone); }
+    catch { return res.status(400).json({ error: { code: 'INVALID_EMAIL_SCHEDULE' }, meta: { requestId: req.requestId } }); }
     if (scheduledAt.getTime() < Date.now() - 60_000) return res.status(400).json({ error: { code: 'SCHEDULED_TIME_IN_PAST' }, meta: { requestId: req.requestId } });
     const bodyHtml = sanitizeEmailHtml(input.data.bodyHtml);
     const bodyText = emailHtmlToText(bodyHtml);
     if (!bodyText) return res.status(400).json({ error: { code: 'EMAIL_BODY_REQUIRED' }, meta: { requestId: req.requestId } });
     const task = await EmailTask.create({
       createdBy: req.user._id, recipientUserId: recipient._id, subject: input.data.subject, bodyHtml, bodyText,
-      scheduleType: input.data.scheduleType, status: 'scheduled', nextRunAt: scheduledAt
+      scheduleType: input.data.scheduleType, timeZone: input.data.timeZone,
+      localTime: input.data.scheduleType === 'once' ? '' : `${String(localParts.hour).padStart(2, '0')}:${String(localParts.minute).padStart(2, '0')}`,
+      dayOfWeek: input.data.scheduleType === 'weekly' ? new Date(Date.UTC(localParts.year, localParts.month - 1, localParts.day)).getUTCDay() : null,
+      dayOfMonth: input.data.scheduleType === 'monthly' && input.data.monthlyRule === 'date' ? localParts.day : null,
+      monthlyRule: input.data.scheduleType === 'monthly' ? input.data.monthlyRule : 'date',
+      status: 'scheduled', nextRunAt: scheduledAt
     });
     console.info(JSON.stringify({ event: 'admin_email_task_created', requestId: req.requestId, taskId: String(task._id), scheduleType: task.scheduleType }));
-    res.status(201).json({ data: { id: String(task._id), maskedEmail: maskEmail(recipient.email), subject: task.subject, scheduleType: task.scheduleType, status: task.status, nextRunAt: task.nextRunAt }, meta: { requestId: req.requestId } });
+    res.status(201).json({ data: { id: String(task._id), maskedEmail: maskEmail(recipient.email), subject: task.subject, scheduleType: task.scheduleType, timeZone: task.timeZone, localTime: task.localTime, monthlyRule: task.monthlyRule, status: task.status, nextRunAt: task.nextRunAt }, meta: { requestId: req.requestId } });
   } catch (error) { next(error); }
 });
 
@@ -246,6 +265,7 @@ adminRouter.get('/overview', async (req, res, next) => {
         activeUsers,
         email: {
           configured: Boolean(env.RESEND_API_KEY && env.EMAIL_FROM),
+          webhookConfigured: Boolean(env.RESEND_WEBHOOK_SECRET),
           worker: getEmailTaskWorkerStatus(),
           tasks: tasksByStatus,
           deliveriesLast30Days: deliveriesByStatus

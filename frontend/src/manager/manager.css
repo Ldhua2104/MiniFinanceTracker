@@ -88,7 +88,22 @@ button:disabled { cursor: not-allowed; opacity: .58; }
 .manager-email-heading { margin-bottom: 18px; }
 .manager-email-heading h2, .manager-email-section-heading h3, .manager-email-form h3 { margin: 0; }
 .manager-email-heading p, .manager-email-section-heading p { margin: 6px 0 0; color: #819086; font-size: 13px; line-height: 1.55; }
-.manager-email-layout { display: grid; grid-template-columns: minmax(300px, .85fr) minmax(0, 1.15fr); align-items: start; gap: 16px; }
+.manager-email-workspace { min-width: 0; padding: 0 22px 22px; border: 1px solid #e0e9e0; border-radius: 18px; background: #fff; box-shadow: 0 12px 34px #3157410a; }
+.manager-email-tabs { display: flex; gap: 8px; overflow-x: auto; border-bottom: 1px solid #e5ece5; }
+.manager-email-tabs > button { position: relative; display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; min-height: 58px; padding: 0 15px; border: 0; background: transparent; color: #7b8d82; font-weight: 600; white-space: nowrap; }
+.manager-email-tabs > button::after { position: absolute; right: 12px; bottom: -1px; left: 12px; height: 3px; border-radius: 3px 3px 0 0; background: transparent; content: ''; }
+.manager-email-tabs > button:hover, .manager-email-tabs > button.active { color: #315741; }
+.manager-email-tabs > button.active::after { background: #557b63; }
+.manager-email-tabs > button small { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: #edf3ed; color: #557b63; font-size: 11px; }
+.manager-email-view { min-height: 300px; padding-top: 22px; }
+.manager-email-workspace .manager-email-form { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.manager-email-workspace .manager-email-form-title h3 { display: flex; align-items: center; gap: 9px; }
+.manager-email-workspace .manager-email-form-title p { margin: 5px 0 0; color: #819086; font-size: 13px; line-height: 1.5; }
+.manager-email-draft-indicator { color: #84948a; font-size: 12px; font-weight: 500; }
+.manager-email-workspace .manager-email-task-list { max-height: 620px; }
+.manager-email-workspace .manager-email-task { background: #f9fbf9; }
+.manager-email-workspace .manager-email-list-view > .manager-email-section-heading { align-items: center; }
+.manager-email-workspace .manager-email-list-view > .manager-email-section-heading .manager-primary { min-height: 38px; padding: 0 14px; font-size: 13px; }
 .manager-email-form, .manager-email-queue-card, .manager-delivery-card { min-width: 0; padding: 21px; border: 1px solid #e0e9e0; border-radius: 18px; background: #fff; box-shadow: 0 12px 34px #3157410a; }
 .manager-email-form { display: grid; gap: 16px; }
 .manager-email-form-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -127,6 +142,8 @@ button:disabled { cursor: not-allowed; opacity: .58; }
 .manager-radio-row { display: inline-flex; align-items: center; gap: 8px; color: #526b5b; font-size: 13px; cursor: pointer; }
 .manager-radio-row input { accent-color: #426d51; }
 .manager-schedule-fields { display: grid; grid-template-columns: .8fr 1.2fr; gap: 10px; }
+.manager-schedule-fields > label:nth-child(n+3) { grid-column: 1 / -1; }
+.manager-schedule-fields > label:nth-child(n+3) select { min-width: 0; }
 .manager-email-retry-hint { margin: -3px 0 0; color: #87958c; font-size: 12px; line-height: 1.55; }
 .manager-email-config-warning { margin-bottom: 14px; padding: 12px 15px; border: 1px solid #ecd8b0; border-radius: 12px; background: #fffaf0; color: #8a7045; font-size: 13px; line-height: 1.5; }
 .manager-email-success { margin: 0 0 12px; color: #4d805b; font-size: 13px; }
@@ -147,8 +164,9 @@ button:disabled { cursor: not-allowed; opacity: .58; }
 .manager-email-cancel { border: 0; background: transparent; color: #bd5148; }
 .manager-email-cancel:hover { color: #8e3933; text-decoration: underline; }
 .manager-email-state { display: inline-flex; flex: 0 0 auto; align-items: center; padding: 5px 9px; border-radius: 999px; background: #edf2ed; color: #6c7e72; font-size: 11px; white-space: nowrap; }
-.manager-email-state.scheduled, .manager-email-state.sent, .manager-email-state.completed { background: #eaf4eb; color: #4a7855; }
-.manager-email-state.failed { background: #f8ecea; color: #aa5b54; }
+.manager-email-state.scheduled, .manager-email-state.completed, .manager-email-state.accepted, .manager-email-state.sent, .manager-email-state.delivered { background: #eaf4eb; color: #4a7855; }
+.manager-email-state.failed, .manager-email-state.bounced, .manager-email-state.complained { background: #f8ecea; color: #aa5b54; }
+.manager-email-state.delayed, .manager-email-state.suppressed { background: #fff5df; color: #93763d; }
 .manager-email-state.paused, .manager-email-state.cancelled, .manager-email-state.skipped { background: #f1f2ef; color: #828b82; }
 .manager-delivery-card { margin-top: 16px; }
 .manager-delivery-table { min-width: 720px; }
@@ -176,6 +194,6 @@ button:disabled { cursor: not-allowed; opacity: .58; }
 .manager-primary { min-height: 48px; border: 0; border-radius: 12px; background: #345b43; color: #fff; font-weight: 700; transition: background .16s ease, transform .16s ease; }
 .manager-primary:hover:not(:disabled) { transform: translateY(-1px); background: #294c37; }
 .manager-loading { display: grid; place-items: center; min-height: 100vh; color: #6f8276; }
-@media (max-width: 900px) { .manager-email-layout { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .manager-email-workspace { padding-right: 18px; padding-left: 18px; } }
 @media (max-width: 760px) { .manager-shell { grid-template-columns: 1fr; } .manager-sidebar { min-height: auto; padding: 16px; border-right: 0; border-bottom: 1px solid #dfe8df; } .manager-sidebar-brand { padding: 0 4px 15px; } .manager-navigation { grid-template-columns: repeat(3, minmax(0, 1fr)); } .manager-sidebar-foot { grid-template-columns: 1fr auto; align-items: center; margin-top: 14px; padding-top: 12px; } .manager-main { padding: 22px 16px 40px; } .manager-metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .manager-metric-card { min-height: 124px; padding: 15px; } .manager-metric-card strong { font-size: 28px; } .manager-service-status-grid { grid-template-columns: 1fr; } }
-@media (max-width: 500px) { .manager-topbar { align-items: flex-start; flex-direction: column; } .manager-metric-grid { grid-template-columns: 1fr; } .manager-chart-card { padding: 17px 13px 10px; } .manager-chart-heading { flex-direction: column; } .manager-user-tools { flex-direction: column; } .manager-user-tools select { min-height: 44px; } .manager-pagination { align-items: flex-start; flex-direction: column; } .manager-login-card { padding: 26px 22px; } .manager-email-form, .manager-email-queue-card, .manager-delivery-card { padding: 15px; } .manager-schedule-fields { grid-template-columns: 1fr; } .manager-email-task-top, .manager-email-task-bottom { align-items: flex-start; flex-direction: column; } .manager-email-modal > footer { flex-direction: column-reverse; } }
+@media (max-width: 500px) { .manager-topbar { align-items: flex-start; flex-direction: column; } .manager-metric-grid { grid-template-columns: 1fr; } .manager-chart-card { padding: 17px 13px 10px; } .manager-chart-heading { flex-direction: column; } .manager-user-tools { flex-direction: column; } .manager-user-tools select { min-height: 44px; } .manager-pagination { align-items: flex-start; flex-direction: column; } .manager-login-card { padding: 26px 22px; } .manager-email-workspace { padding-right: 14px; padding-left: 14px; } .manager-email-form, .manager-email-queue-card, .manager-delivery-card { padding: 15px; } .manager-schedule-fields { grid-template-columns: 1fr; } .manager-email-task-top, .manager-email-task-bottom { align-items: flex-start; flex-direction: column; } .manager-email-modal > footer { flex-direction: column-reverse; } }

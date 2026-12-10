@@ -9,6 +9,7 @@ export { Notification } from './notification.model.js';
 export { EmailJob } from './email-job.model.js';
 export { EmailTask } from './email-task.model.js';
 export { EmailDelivery } from './email-delivery.model.js';
+export { EmailProviderEvent } from './email-provider-event.model.js';
 export { EmailDraft } from './email-draft.model.js';
 export { AiAnalysis } from './ai-analysis.model.js';
 export { AiSettings } from './ai-settings.model.js';

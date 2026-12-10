@@ -19,7 +19,8 @@ export const registerInput = z.object({
   username: z.string().trim().min(1).max(60).default('Default User'),
   avatar: imageDataUrl.default(''),
   baseCurrency: z.enum(CURRENCIES).default('USD'),
-  timezone: z.string().min(1).max(64).default('UTC')
+  timezone: z.string().min(1).max(64).default('UTC'),
+  interfaceLanguage: z.enum(['zh', 'en']).default('en')
 }).strict();
 
 export const profileInput = z.object({

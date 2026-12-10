@@ -182,7 +182,43 @@ export function detectLanguage() {
     return navigator.languages?.some((language) => language.toLowerCase().startsWith('zh')) || navigator.language?.toLowerCase().startsWith('zh') ? 'zh' : 'en';
 }
 
+const emailReminderMessages = {
+    en: {
+        emailReminderTitle: 'Email reminders',
+        emailReminderHint: 'Choose whether Mint Finance may email you when you have not added transactions for a while.',
+        emailReminderEnable: 'Receive periodic reminders',
+        emailReminderEnableHint: 'Reminders are sent only after the selected interval passes without a new transaction.',
+        emailReminderInterval: 'Remind me after',
+        emailReminderTime: 'Reminder time',
+        emailReminderTimeHint: 'Uses your current time zone: {timezone}. Reminder emails use your interface language.',
+        emailReminderDays: 'days without a new transaction',
+        emailReminderSave: 'Save reminder preferences',
+        emailReminderSaving: 'Saving…',
+        emailReminderSaved: 'Reminder preferences saved.',
+        emailReminderSaveFailed: 'Could not save reminder preferences. Try again.',
+        emailReminderDisabled: 'Reminders are off.',
+        emailReminderEnabled: 'Reminders are on.'
+    },
+    zh: {
+        emailReminderTitle: '邮件提醒',
+        emailReminderHint: '可以选择在一段时间没有新增收支记录时，接收 Mint Finance 的邮件提醒。',
+        emailReminderEnable: '接收定期提醒',
+        emailReminderEnableHint: '选定间隔内没有新增收支记录时，系统才会发送提醒。',
+        emailReminderInterval: '连续未记账',
+        emailReminderTime: '提醒时间',
+        emailReminderTimeHint: '按当前时区发送：{timezone}。邮件语言跟随界面语言。',
+        emailReminderDays: '天后提醒',
+        emailReminderSave: '保存提醒设置',
+        emailReminderSaving: '正在保存…',
+        emailReminderSaved: '提醒设置已保存。',
+        emailReminderSaveFailed: '无法保存提醒设置，请重试。',
+        emailReminderDisabled: '提醒已关闭。',
+        emailReminderEnabled: '提醒已开启。'
+    }
+};
+
 export function translate(language, key) {
+    if (emailReminderMessages[language]?.[key]) return emailReminderMessages[language][key];
     if (profileMessages[language]?.[key]) return profileMessages[language][key];
     if (tokenUsageMessages[language]?.[key]) return tokenUsageMessages[language][key];
     if (assistantImageMessages[language]?.[key]) return assistantImageMessages[language][key];

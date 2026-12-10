@@ -4016,6 +4016,16 @@ h2 {
     font-size: 11px;
 }
 
+.email-reminder-settings { margin-top: 14px; }
+.email-reminder-heading { padding: 2px 0 12px; }
+.email-reminder-heading h3 { margin: 0; color: var(--text); font-size: 15px; }
+.email-reminder-heading p { margin: 6px 0 0; color: var(--muted); font-size: 11px; line-height: 1.55; }
+.email-reminder-toggle input { width: 18px; height: 18px; accent-color: #557b63; }
+.email-reminder-time { width: 130px; height: 35px; padding: 0 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--text); font: inherit; font-size: 11px; }
+.email-reminder-actions { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding-top: 15px; }
+.email-reminder-actions > span { color: var(--muted); font-size: 11px; }
+.email-reminder-actions .primary-button { min-height: 38px; padding: 0 16px; font-size: 11px; }
+
 .ai-settings-section {
     display: grid;
     gap: 14px;

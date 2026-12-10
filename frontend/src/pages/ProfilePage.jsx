@@ -8,7 +8,7 @@ export function ProfileAvatar({ className, src, name }) {
   return <span className={className} aria-label={name}>{initials}</span>;
 }
 
-export function ProfilePage({ user, anonymousProfile, onAnonymousProfileChange, onUserUpdated, t, onAuthenticated, onSignOut, migration, onMigration }) {
+export function ProfilePage({ user, anonymousProfile, onAnonymousProfileChange, onUserUpdated, t, language, onAuthenticated, onSignOut, migration, onMigration }) {
   const [mode, setMode] = useState('login');
   const [authOpen, setAuthOpen] = useState(false);
   const [passwordChangeOpen, setPasswordChangeOpen] = useState(false);
@@ -54,6 +54,8 @@ export function ProfilePage({ user, anonymousProfile, onAnonymousProfileChange, 
       if (mode === 'register') {
         body.username = anonymousProfile.username.trim() || t('defaultUser');
         body.avatar = anonymousProfile.avatar;
+        body.interfaceLanguage = language;
+        body.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
       }
       const response = await apiRequest(`/auth/${mode === 'register' ? 'register' : 'login'}`, { method: 'POST', body: JSON.stringify(body) });
       await onAuthenticated(response.data);

@@ -2,31 +2,18 @@ import { randomUUID } from 'node:crypto';
 import mongoose from 'mongoose';
 import { env } from '../config/env.js';
 import { EmailDelivery, EmailTask, User } from '../models/index.js';
+import { getNextEmailOccurrence } from './email-schedule.js';
 
 const WORKER_ID = `email-${process.pid}-${randomUUID()}`;
 const RETRY_DELAYS_MS = [30_000, 120_000, 600_000];
 let timer;
 let processing = false;
 
-function nextOccurrence(date, scheduleType) {
-  const next = new Date(date);
-  if (scheduleType === 'daily') next.setUTCDate(next.getUTCDate() + 1);
-  else if (scheduleType === 'weekly') next.setUTCDate(next.getUTCDate() + 7);
-  else if (scheduleType === 'monthly') {
-    const day = next.getUTCDate();
-    next.setUTCDate(1);
-    next.setUTCMonth(next.getUTCMonth() + 1);
-    const lastDay = new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0)).getUTCDate();
-    next.setUTCDate(Math.min(day, lastDay));
-  }
-  return next;
-}
-
 function idempotencyKey(taskId, occurrenceAt) {
   return `email-task/${taskId}/${occurrenceAt.getTime()}`;
 }
 
-async function sendWithResend({ recipient, subject, bodyHtml, bodyText, key }) {
+export async function sendEmailWithResend({ recipient, subject, bodyHtml, bodyText, key }) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20_000);
   try {
@@ -61,15 +48,14 @@ async function sendWithResend({ recipient, subject, bodyHtml, bodyText, key }) {
 }
 
 async function finishOccurrence(task, occurrenceAt, result, delivery) {
-  const nextRunAt = task.scheduleType === 'once' ? null : nextOccurrence(occurrenceAt, task.scheduleType);
-  const status = task.scheduleType === 'once' ? (result === 'sent' ? 'completed' : 'failed') : 'scheduled';
-  await EmailDelivery.updateOne({ _id: delivery._id }, { $set: { status: result } });
+  const nextRunAt = task.scheduleType === 'once' ? null : getNextEmailOccurrence(occurrenceAt, task);
+  const status = task.scheduleType === 'once' ? (['accepted', 'sent', 'delivered'].includes(result) ? 'completed' : 'failed') : 'scheduled';
   await EmailTask.updateOne({ _id: task._id }, {
     $set: {
       status,
       lastDeliveryStatus: result,
       lastErrorCode: result === 'failed' ? delivery.errorCode : '',
-      lastSentAt: result === 'sent' ? new Date() : task.lastSentAt,
+      lastSentAt: ['accepted', 'sent', 'delivered'].includes(result) ? new Date() : task.lastSentAt,
       nextRunAt,
       retryAt: null,
       attempts: 0,
@@ -87,7 +73,7 @@ async function deliver(task) {
     { $setOnInsert: { taskId: task._id, recipientUserId: task.recipientUserId, occurrenceAt, idempotencyKey: key, status: 'sending', attempts: 0 } },
     { new: true, upsert: true, setDefaultsOnInsert: true }
   );
-  if (delivery.status === 'sent' || delivery.status === 'skipped') {
+  if (['accepted', 'sent', 'delivered', 'bounced', 'complained', 'suppressed', 'skipped'].includes(delivery.status)) {
     await finishOccurrence(task, occurrenceAt, delivery.status, delivery);
     return;
   }
@@ -107,12 +93,12 @@ async function deliver(task) {
   delivery.errorCode = '';
   await delivery.save();
   try {
-    const providerEmailId = await sendWithResend({ recipient: user.email, subject: task.subject, bodyHtml: task.bodyHtml, bodyText: task.bodyText, key });
-    delivery.status = 'sent';
+    const providerEmailId = await sendEmailWithResend({ recipient: user.email, subject: task.subject, bodyHtml: task.bodyHtml, bodyText: task.bodyText, key });
+    delivery.status = 'accepted';
     delivery.providerEmailId = providerEmailId;
     delivery.sentAt = new Date();
     await delivery.save();
-    await finishOccurrence(task, occurrenceAt, 'sent', delivery);
+    await finishOccurrence(task, occurrenceAt, 'accepted', delivery);
   } catch (error) {
     delivery.status = 'failed';
     delivery.errorCode = String(error.code || 'EMAIL_SEND_FAILED').slice(0, 100);

@@ -7,10 +7,13 @@ import path from 'node:path';
 import { env } from './config/env.js';
 import { authRouter } from './routes/auth.routes.js';
 import { adminRouter } from './routes/admin.routes.js';
+import { webhooksRouter } from './routes/webhooks.routes.js';
 
 export const app = express();
 app.disable('x-powered-by');
-app.use(express.json({ limit: '32mb' }));
+app.use(express.json({ limit: '32mb', verify: (req, _res, buffer) => {
+  if (req.originalUrl.startsWith('/api/v1/webhooks/resend')) req.rawBody = Buffer.from(buffer);
+} }));
 app.use(cookieParser());
 app.use((req, res, next) => {
   req.requestId = randomUUID();
@@ -36,6 +39,7 @@ app.get('/api/v1', (_req, res) => {
 
 app.use('/api/v1/auth', authRouter);
 app.use('/api/v1/admin', adminRouter);
+app.use('/api/v1/webhooks', webhooksRouter);
 
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: { code: 'NOT_FOUND', message: 'API route not found' }, meta: { requestId: _req.requestId } });

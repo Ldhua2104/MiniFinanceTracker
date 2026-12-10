@@ -53,6 +53,14 @@ export function App() {
   const serverSaveVersion = useRef(0);
   const t = (key) => translate(language, key);
 
+  function changeLanguage(nextLanguage) {
+    setLanguage(nextLanguage);
+    if (user) {
+      void apiRequest('/auth/interface-language', { method: 'PATCH', body: JSON.stringify({ language: nextLanguage }) })
+        .catch(() => {});
+    }
+  }
+
   useEffect(() => {
     let active = true;
     async function loadInitialData() {
@@ -69,6 +77,7 @@ export function App() {
       }
       if (!active) return;
       setUser(account);
+      if (account.interfaceLanguage === 'zh' || account.interfaceLanguage === 'en') setLanguage(account.interfaceLanguage);
       setRole(APP_ROLES.user);
       try {
         const remote = await loadServerData();
@@ -209,6 +218,7 @@ export function App() {
     const remote = await loadServerData();
     try { await migrateLocalAiSettings(apiRequest); } catch { /* Keep encrypted local AI settings when migration is unavailable. */ }
     setUser(account);
+    if (account.interfaceLanguage === 'zh' || account.interfaceLanguage === 'en') setLanguage(account.interfaceLanguage);
     setRole(APP_ROLES.user);
     setPage('profile');
     setFinanceData(remote);
@@ -507,7 +517,7 @@ export function App() {
         <div className="top-actions">
           <label className="language-picker">
             <span className="sr-only">{t('language')}</span>
-            <select value={language} onChange={(event) => setLanguage(event.target.value)} aria-label={t('language')}>
+            <select value={language} onChange={(event) => changeLanguage(event.target.value)} aria-label={t('language')}>
               <option value="zh">&#x7B80;&#x4F53;&#x4E2D;&#x6587;</option><option value="en">English</option>
             </select>
           </label>
@@ -542,9 +552,9 @@ export function App() {
 
         <main className="main-content">
           {page === 'profile' ? (
-            <ProfilePage user={user} anonymousProfile={anonymousProfile} onAnonymousProfileChange={setAnonymousProfile} onUserUpdated={setUser} t={t} onAuthenticated={onAuthenticated} onSignOut={signOut} migration={migration} onMigration={chooseMigration} />
+            <ProfilePage user={user} anonymousProfile={anonymousProfile} onAnonymousProfileChange={setAnonymousProfile} onUserUpdated={setUser} t={t} language={language} onAuthenticated={onAuthenticated} onSignOut={signOut} migration={migration} onMigration={chooseMigration} />
           ) : page === 'settings' ? (
-            <SettingsPage t={t} language={language} setLanguage={setLanguage} theme={theme} setTheme={setTheme} timeFormat={timeFormat} setTimeFormat={setTimeFormat} user={user} onStartMigration={startFinanceMigration} />
+            <SettingsPage t={t} language={language} setLanguage={changeLanguage} theme={theme} setTheme={setTheme} timeFormat={timeFormat} setTimeFormat={setTimeFormat} user={user} onStartMigration={startFinanceMigration} />
           ) : page === 'budgets' ? (
             <BudgetPage budgets={financeData.budgets} transactions={financeData.transactions} categories={financeData.categories} accounts={financeData.accounts} month={today().slice(0, 7)} locale={language === 'zh' ? 'zh-CN' : 'en-US'} t={t} fx={fx} onAdd={() => openBudgetEditor()} onEdit={openBudgetEditor} />
           ) : page === 'income' ? (
